@@ -336,7 +336,7 @@ namespace TvProgViewer.Services.Common
                 _logger.Error("Не удалось загрузить телепрограмму для ресурса ID='{0}'", webResource.Id);
                 return null;
             }
-            
+
             webResource.FileName = fullFileName;
             fileName = fullFileName;
 

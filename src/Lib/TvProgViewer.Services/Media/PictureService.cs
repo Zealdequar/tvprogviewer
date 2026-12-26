@@ -1,4 +1,4 @@
-﻿using System;
+﻿﻿﻿﻿﻿﻿﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -40,6 +40,12 @@ namespace TvProgViewer.Services.Media
         private readonly IUrlRecordService _urlRecordService;
         private readonly IWebHelper _webHelper;
         private readonly MediaSettings _mediaSettings;
+        
+        /// <summary>
+        /// Семафор предотвращает параллельное генерирование миниатюр.
+        /// Используется SemaphoreSlim вместо именонованного Mutex для кросс-платформенной совместимостии (Linux).
+        /// </summary>
+        private readonly SemaphoreSlim _thumbnailGenerationLock = new(1, 1);
 
         #endregion
 
@@ -505,14 +511,15 @@ namespace TvProgViewer.Services.Media
             var thumbFilePath = await GetThumbLocalPathAsync(thumbFileName);
             if (!await GeneratedThumbExistsAsync(thumbFilePath, thumbFileName))
             {
-                //the named mutex helps to avoid creating the same files in different threads,
-                //and does not decrease performance significantly, because the code is blocked only for the specific file.
-                //you should be very careful, mutexes cannot be used in with the await operation
-                //we can't use semaphore here, because it produces PlatformNotSupportedException exception on UNIX based systems
-                using var mutex = new Mutex(false, thumbFileName);
-                mutex.WaitOne();
+                // Использование глобального семафора для предотвращения соревновательного генерирования миниатюр
+                // Эта кросс-платформенная штука без проблем работает на Линукс
+                await _thumbnailGenerationLock.WaitAsync();
                 try
                 {
+                    // Двойная проверка после получения блокировки
+                    if (await GeneratedThumbExistsAsync(thumbFilePath, thumbFileName))
+                        return await GetThumbUrlAsync(thumbFileName, storeLocation);
+
                     using var image = SKBitmap.Decode(filePath);
                     var codec = SKCodec.Create(filePath);
                     var format = codec.EncodedFormat;
@@ -522,7 +529,7 @@ namespace TvProgViewer.Services.Media
                 }
                 finally
                 {
-                    mutex.ReleaseMutex();
+                    _thumbnailGenerationLock.Release();
                 }
             }
 
@@ -608,19 +615,20 @@ namespace TvProgViewer.Services.Media
 
                 pictureBinary ??= await LoadPictureBinaryAsync(picture);
 
-                //the named mutex helps to avoid creating the same files in different threads,
-                //and does not decrease performance significantly, because the code is blocked only for the specific file.
-                //you should be very careful, mutexes cannot be used in with the await operation
-                //we can't use semaphore here, because it produces PlatformNotSupportedException exception on UNIX based systems
-                using var mutex = new Mutex(false, thumbFileName);
-                mutex.WaitOne();
+                // Использование глобального семафорадля предотвращения соревновательного генерирования миниатюр
+                // Эта кросс-платформенная штука без проблем работает на Линукс
+                await _thumbnailGenerationLock.WaitAsync();
                 try
                 {
+                    // Двойная проверка после получения блокировки (файл может быть создан другим потоком)
+                    if (await GeneratedThumbExistsAsync(thumbFilePath, thumbFileName))
+                        return (await GetThumbUrlAsync(thumbFileName, storeLocation), picture);
+
                     SaveThumbAsync(thumbFilePath, thumbFileName, picture.MimeType, pictureBinary).Wait();
                 }
                 finally
                 {
-                    mutex.ReleaseMutex();
+                    _thumbnailGenerationLock.Release();
                 }
             }
             else
@@ -638,14 +646,15 @@ namespace TvProgViewer.Services.Media
 
                     pictureBinary ??= await LoadPictureBinaryAsync(picture);
 
-                    //the named mutex helps to avoid creating the same files in different threads,
-                    //and does not decrease performance significantly, because the code is blocked only for the specific file.
-                    //you should be very careful, mutexes cannot be used in with the await operation
-                    //we can't use semaphore here, because it produces PlatformNotSupportedException exception on UNIX based systems
-                    using var mutex = new Mutex(false, thumbFileName);
-                    mutex.WaitOne();
+                    // Использование глобального семафора для предотвращения соревновательного генерирования миниатюр
+                    // Эта кросс-платформенная штука без проблем работает на Линукс
+                    await _thumbnailGenerationLock.WaitAsync();
                     try
                     {
+                        // Double-check after acquiring the lock
+                        if (await GeneratedThumbExistsAsync(thumbFilePath, thumbFileName))
+                            return (await GetThumbUrlAsync(thumbFileName, storeLocation), picture);
+
                         if (pictureBinary != null)
                         {
                             try
@@ -662,7 +671,7 @@ namespace TvProgViewer.Services.Media
                     }
                     finally
                     {
-                        mutex.ReleaseMutex();
+                        _thumbnailGenerationLock.Release();
                     }
                 }
             }

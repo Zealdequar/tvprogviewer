@@ -1,4 +1,4 @@
-﻿using System;
+﻿﻿﻿﻿using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Linq;
@@ -1495,13 +1495,23 @@ namespace TvProgViewer.WebUI.Areas.Admin.Factories
                     var tvChannelPictureModel = tvChannelPicture.ToModel<TvChannelPictureModel>();
 
                     //fill in additional values (not existing in the entity)
-                    var picture = (await _pictureService.GetPictureByIdAsync(tvChannelPicture.PictureId))
-                        ?? throw new Exception("Picture cannot be loaded");
-
-                    tvChannelPictureModel.PictureUrl = (await _pictureService.GetPictureUrlAsync(picture)).Url;
-
-                    tvChannelPictureModel.OverrideAltAttribute = picture.AltAttribute;
-                    tvChannelPictureModel.OverrideTitleAttribute = picture.TitleAttribute;
+                    try
+                    {
+                        var picture = await _pictureService.GetPictureByIdAsync(tvChannelPicture.PictureId);
+                        if (picture != null)
+                        {
+                            //use the int-based overload which returns string directly
+                            tvChannelPictureModel.PictureUrl = await _pictureService.GetPictureUrlAsync(tvChannelPicture.PictureId);
+                            tvChannelPictureModel.OverrideAltAttribute = picture.AltAttribute;
+                            tvChannelPictureModel.OverrideTitleAttribute = picture.TitleAttribute;
+                        }
+                    }
+                    catch (Exception)
+                    {
+                        // Если при загрузке картинки URL происходит ошибка (т.к., файл отсутствет, ошибка семафора),
+                        // устанавливает заполнитель по умолчанию, чтобы не ломать всю сетку
+                        tvChannelPictureModel.PictureUrl = await _pictureService.GetDefaultPictureUrlAsync();
+                    }
 
                     return tvChannelPictureModel;
                 });
